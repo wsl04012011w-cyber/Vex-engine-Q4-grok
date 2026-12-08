@@ -34,7 +34,7 @@ jobs:
           rsync -a --delete \
             --exclude='/.git/' \
             --exclude='/README.md' \
-            --exclude='/.github/workflows/import-optimized-snapshot.yml' \
+            --exclude='/.github/workflows/' \
             "$RUNNER_TEMP/vex-engine-source/" "$GITHUB_WORKSPACE/"
           test -f "$GITHUB_WORKSPACE/llama.cpp/CMakeLists.txt"
           test -f "$GITHUB_WORKSPACE/app/src/main/cpp/a36_test_runner_jni.cpp"
