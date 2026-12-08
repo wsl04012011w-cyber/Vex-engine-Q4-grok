@@ -1,6 +1,6 @@
 # Vex Engine — Checkpoint de desempenho
 
-> **Status deste repositório:** documentação inicial do checkpoint. O código-fonte completo ainda precisa ser importado de [Vex-Engine.cpp](https://github.com/wsl04012011w-cyber/Vex-Engine.cpp), branch [import/optimizer-a36-20261206](https://github.com/wsl04012011w-cyber/Vex-Engine.cpp/tree/import/optimizer-a36-20261206). Este README não significa que a clonagem do código já foi concluída.
+> **Snapshot importado e conferido.** O código-fonte completo desta engine foi copiado da branch [import/optimizer-a36-20261206](https://github.com/wsl04012011w-cyber/Vex-Engine.cpp/tree/import/optimizer-a36-20261206), fixado no commit de origem `2cdebb5b5199e0b9f663a73ce1364405a13f22f3`. A branch [`snapshot/q8-record-breaker-20261208`](https://github.com/wsl04012011w-cyber/Vex-engine-checkpoint/tree/snapshot/q8-record-breaker-20261208) preserva o commit de importação `5af2634ad348f75205f9a6e48e4fd52191f7bf82` como referência.
 
 ## Objetivo
 
