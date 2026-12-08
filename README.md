@@ -1,21 +1,34 @@
-# Vex Engine — Checkpoint de desempenho
+# Vex Engine
 
-> **Snapshot importado e conferido.** O código-fonte completo desta engine foi copiado da branch [import/optimizer-a36-20261206](https://github.com/wsl04012011w-cyber/Vex-Engine.cpp/tree/import/optimizer-a36-20261206), fixado no commit de origem `2cdebb5b5199e0b9f663a73ce1364405a13f22f3`. A branch [`snapshot/q8-record-breaker-20261208`](https://github.com/wsl04012011w-cyber/Vex-engine-checkpoint/tree/snapshot/q8-record-breaker-20261208) preserva o commit de importação `5af2634ad348f75205f9a6e48e4fd52191f7bf82` como referência.
+Engine standalone baseada em llama.cpp, otimizada para inferência local em CPU ARM64, com foco em desempenho de prefill e decode sem reduzir a quantização dos pesos.
 
-## Objetivo
+Este repositório contém somente:
+- O código-fonte da engine em `llama.cpp/`
+- O ponto de entrada de compilação independente em `CMakeLists.txt`
+- Esta documentação
 
-Manter uma versão de referência do llama.cpp otimizada para CPU ARM64 em dispositivos Snapdragon, com foco em desempenho de decode e prefill usando pesos Q8_0, sem reduzir a quantização do modelo.
+Não contém aplicativo Android, interface gráfica, benchmark UI ou wrapper JNI. O aplicativo que integrar a Vex Engine é responsável por criar sua própria ponte nativa e interface.
 
-O desenvolvimento e os benchmarks foram feitos principalmente no Samsung Galaxy A36 5G:
+## Origem e versão de referência
+
+- Repositório de desenvolvimento: https://github.com/wsl04012011w-cyber/Vex-Engine.cpp
+- Branch de origem: `import/optimizer-a36-20261206`
+- Commit de origem importado: `2cdebb5b5199e0b9f663a73ce1364405a13f22f3`
+- Snapshot inicial: `snapshot/q8-record-breaker-20261208`
+
+A engine deriva do llama.cpp e mantém as alterações de otimização presentes no commit de origem. Atualizações futuras de desempenho devem ser incorporadas aqui sem trazer o aplicativo de testes.
+
+## Hardware e modelo usados como referência
+
+- Dispositivo: Samsung Galaxy A36 5G (SM-A366E)
 - SoC: Snapdragon 6 Gen 3
-- CPU: ARM64, arquitetura configurada como `armv8.2-a+fp16+dotprod`
-- GPU: Adreno 710 (não utilizada neste preset)
-- Sistema: Android
-- Modelo de referência: Gemma 3 1B IT Q8_0 GGUF
+- CPU: ARM64
+- GPU: Adreno 710 (não utilizada no preset de recordes)
+- Modelo de benchmark: Gemma 3 1B IT Q8_0 GGUF
 
-## Resultado medido
+## Resultados medidos
 
-No conjunto de medições enviado pelo usuário, usando a mesma configuração FORCE_REPACK em quatro execuções consecutivas:
+Quatro execuções consecutivas com a mesma configuração FORCE_REPACK:
 
 | Execução | Prefill (tok/s) | Decode (tok/s) |
 |---|---:|---:|
@@ -24,80 +37,95 @@ No conjunto de medições enviado pelo usuário, usando a mesma configuração F
 | 3 | 192.102 | 12.8469 |
 | 4 | 188.471 | 11.9423 |
 
-**Melhor resultado observado:** 192.102 tok/s de prefill e 13.1535 tok/s de decode.
+**Pico observado:** 192.102 tok/s de prefill e 13.1535 tok/s de decode.
 
-Esses números são medições de um dispositivo e de um modelo específicos, não uma garantia para outros aparelhos, modelos ou versões. Frequência, temperatura, memória disponível e estado do sistema podem alterar os resultados.
+São resultados observados em um aparelho e modelo específicos, não uma garantia para outros dispositivos, modelos ou contextos. Temperatura, frequência, memória disponível, firmware e estado do sistema podem alterar os números.
 
-## Preset recomendado — perfil de referência
+## Preset de referência
 
-Para reproduzir o perfil que atingiu os melhores resultados:
+Para reproduzir o perfil que atingiu os resultados acima:
 
 | Parâmetro | Valor |
 |---|---|
-| Modelo de teste | Gemma 3 1B IT Q8_0 GGUF |
+| Pesos do modelo | Q8_0 |
 | Threads | 4 |
-| Afinidade | P-cores fixados (`pinPCores=true`) |
+| Afinidade | P-cores fixados |
 | Batch | 256 |
 | Ubatch | 256 |
-| KV cache Q8 | Desligado (`quantKvQ8=false`, K/V em F16) |
-| Repack | FORCE_REPACK (`repackMode=1`) |
-| GPU layers | 0 (CPU) |
-| MMAP | Ativo (`LLAMA_LOAD_MODE_MMAP`) |
+| KV cache Q8 | Desligado; K/V em F16 |
+| Repack | FORCE_REPACK |
+| GPU layers | 0; execução CPU |
+| MMAP | Ativo |
 | Flash Attention | Habilitado |
-| Contexto criado pelo runner | prompt + geração + 64 tokens, mínimo 256 |
-| KleidiAI Q8_0 | Ativo; não contornar o dispatch |
-| Q8 DotProd experimental | Desligado (`VEX_Q8_EXPERIMENT=OFF`) |
-| Unroll experimental | 4 como valor de build, sem substituir o caminho KleidiAI |
-| Threadpool poll | Valor compilado pelo preset/runner; conferir o log da build |
+| KleidiAI | Ativo |
+| Q8 DotProd experimental | Desligado |
+| Unroll de build | 4 |
 
-**Importante:** `FORCE_REPACK` é uma opção de runtime implementada no runner JNI via `LLAMA_CPU_REPACK_FORCE=1`. Não confundir com simplesmente compilar `GGML_CPU_REPACK=ON`. O runner usa mmap para abrir o GGUF, enquanto o modo de repack controla a estratégia de pesos da CPU.
+O preset é uma configuração inicial validada para o Galaxy A36 5G. Não force o mesmo tamanho de contexto em todo modelo: o app consumidor deve ajustar contexto e limite de geração conforme a arquitetura do modelo e a memória disponível.
 
-## Configuração de compilação ARM64
+### Repack no runtime
 
-A configuração do runner para Android usa:
-- Release com `-O3`
+A engine reconhece a variável de ambiente `LLAMA_CPU_REPACK_FORCE`:
+- `1`: força CPU Repack (perfil que gerou os recordes)
+- `0`: força o caminho zero-copy/mmap
+- variável ausente: deixa a seleção automática
+
+O app consumidor deve definir essa variável antes de carregar o modelo. A abertura do GGUF deve usar MMAP quando suportado pelo fluxo de arquivos do aplicativo.
+
+## Compilação standalone
+
+O `CMakeLists.txt` da raiz configura a engine sem precisar do projeto Android de benchmark.
+
+### Android ARM64
+
+Com o Android NDK instalado:
+
+```bash
+cmake -S . -B build-android \
+  -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+  -DANDROID_ABI=arm64-v8a \
+  -DANDROID_PLATFORM=android-24 \
+  -DCMAKE_BUILD_TYPE=Release
+
+cmake --build build-android --config Release -j4
+```
+
+A configuração ARM64 aplica:
+- `-O3`
 - `-mtune=cortex-a78`
 - `armv8.2-a+fp16+dotprod`
-- KleidiAI habilitado (`GGML_CPU_KLEIDIAI=ON`)
-- CPU Repack habilitado (`GGML_CPU_REPACK=ON`)
-- OpenMP desligado
-- OpenCL e Vulkan desligados neste preset CPU
-- NDK Android, ABI `arm64-v8a`
+- KleidiAI e CPU Repack habilitados
+- OpenMP, OpenCL e Vulkan desligados neste preset
+- Bibliotecas estáticas para facilitar a integração
 
-O threadpool ggml é criado e anexado ao contexto de inferência para decode, e liberado ao final da execução. O runner também ativa Flash Attention.
+### Controles experimentais de build
 
-## Integração em outro aplicativo
+Por padrão, o caminho estável KleidiAI + CPU Repack fica ativo. As variáveis abaixo são destinadas a experimentos de kernel, não ao app consumidor:
 
-A integração deve tratar a engine como backend fixo. O aplicativo consumidor não deve precisar alterar kernels, flags CMake, dispatch de CPU ou código JNI para cada modelo.
+- `VEX_Q8_UNROLL=2|4|8`: seleciona o fator de unroll do kernel ARM Q8_0 experimental; padrão 4.
+- `VEX_Q8_EXPERIMENT=ON`: isola o kernel ARM DotProd genérico e desliga KleidiAI/CPU Repack para comparação.
+- `VEX_Q8_EXPERIMENT=OFF` ou ausente: mantém o preset estável.
 
-Exponha somente os parâmetros que realmente variam por modelo ou sessão:
+Não habilite o experimento para builds de distribuição sem benchmark comparativo no hardware-alvo.
+
+## Integração em outros aplicativos
+
+O app consumidor deve tratar a Vex Engine como backend nativo e manter os detalhes internos de kernels e dispatch fora da UI.
+
+Exponha somente os parâmetros que variam por modelo ou sessão:
 - Caminho/URI do arquivo GGUF
 - Tamanho do contexto (`n_ctx`)
 - Limite de tokens de geração
 - Parâmetros de amostragem (temperature, top-k, top-p, min-p, repeat penalty etc.)
-- System prompt e mensagens da conversa
+- System prompt e histórico de mensagens
 
-O perfil de execução (threads, afinidade, batch/ubatch, repack, KV cache e backend) deve permanecer definido pela configuração validada da engine, com possibilidade de ajuste pelo integrador apenas se o dispositivo exigir. Não force os mesmos valores de contexto em todos os modelos: contexto e parâmetros de geração devem ser selecionados conforme a arquitetura do modelo e a memória disponível.
+Mantenha o preset de execução (threads, afinidade, batch/ubatch, repack, KV cache e backend) centralizado na integração nativa. O app não deve precisar alterar CMake, kernels ou dispatch a cada modelo.
 
-## Como reproduzir o benchmark
+## Diretrizes para futuras atualizações
 
-1. Use a mesma build da engine e o mesmo arquivo GGUF Q8_0.
-2. Configure 4 threads, P-core pinning, batch/ubatch 256, KV Q8 desligado e FORCE_REPACK.
-3. Execute várias rodadas, sem alterar a configuração.
-4. Registre prefill e decode separadamente, além de load time, memória disponível e temperatura/frequência quando possível.
-5. Compare medianas de pelo menos três execuções; não promova uma alteração com base apenas no melhor resultado isolado.
-
-## Fonte do código
-
-- Repositório de desenvolvimento: https://github.com/wsl04012011w-cyber/Vex-Engine.cpp
-- Branch com o trabalho de otimização: https://github.com/wsl04012011w-cyber/Vex-Engine.cpp/tree/import/optimizer-a36-20261206
-- Runner JNI: `app/src/main/cpp/a36_test_runner_jni.cpp`
-- Configuração CMake do runner: `app/src/main/cpp/CMakeLists.txt`
-- Workflow Android: `.github/workflows/build-a36-test-app.yml`
-
-## Limitações conhecidas
-
-- O preset documentado é CPU-only; não anuncia aceleração Adreno/OpenCL.
-- O resultado depende de modelo, quantização, contexto, RAM, temperatura e implementação do dispositivo.
-- Um build bem-sucedido não comprova sozinho desempenho ou estabilidade em outro aplicativo.
-- Antes de distribuir uma integração, compile e teste o backend no app consumidor e valide a carga de GGUF, streaming, cancelamento, liberação de contexto e estabilidade de memória.
+1. Faça benchmarks com o mesmo modelo, quantização e contexto ao comparar versões.
+2. Registre prefill, decode, tempo de carregamento e memória.
+3. Repita cada configuração e compare medianas, não apenas o melhor resultado isolado.
+4. Preserve o preset estável KleidiAI como controle.
+5. Só atualize os valores de referência após resultados reproduzíveis em hardware real.
+6. Mantenha neste repositório apenas código da engine, arquivos de build necessários e documentação técnica.
