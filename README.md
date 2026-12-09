@@ -1,34 +1,49 @@
-# Vex Engine
+# Vex Engine — Q4 research + Galaxy A36 benchmark app
 
-Engine standalone baseada em llama.cpp, otimizada para inferência local em CPU ARM64, com foco em desempenho de prefill e decode sem reduzir a quantização dos pesos.
+Repositório experimental para desenvolver e medir caminhos de inferência Q4 no llama.cpp, usando como dispositivo de referência o Samsung Galaxy A36 5G (Snapdragon 6 Gen 3, Adreno 710, ARM64).
 
-Este repositório contém somente:
-- O código-fonte da engine em `llama.cpp/`
-- O ponto de entrada de compilação independente em `CMakeLists.txt`
-- Esta documentação
+O repositório contém duas partes separadas:
 
-Não contém aplicativo Android, interface gráfica, benchmark UI ou wrapper JNI. O aplicativo que integrar a Vex Engine é responsável por criar sua própria ponte nativa e interface.
+- `llama.cpp/`: engine e kernels nativos. É aqui que ficam as alterações de desempenho.
+- `app/`: aplicativo Android de benchmark, com JNI, usado para carregar GGUFs e medir a engine no aparelho.
 
-## Origem e versão de referência
+O app é uma bancada de testes, não faz parte do código da engine. A configuração Android compila a pasta `llama.cpp/` diretamente dentro da biblioteca JNI.
 
-- Repositório de desenvolvimento: https://github.com/wsl04012011w-cyber/Vex-Engine.cpp
-- Branch de origem: `import/optimizer-a36-20261206`
-- Commit de origem importado: `2cdebb5b5199e0b9f663a73ce1364405a13f22f3`
-- Snapshot inicial: `snapshot/q8-record-breaker-20261208`
+## Estado atual
 
-A engine deriva do llama.cpp e mantém as alterações de otimização presentes no commit de origem. Atualizações futuras de desempenho devem ser incorporadas aqui sem trazer o aplicativo de testes.
+Este repositório foi criado a partir do checkpoint Q8 de referência. O app de benchmark original foi recuperado da branch `import/optimizer-a36-20261206` do repositório de desenvolvimento e adicionado aqui.
 
-## Hardware e modelo usados como referência
+**Importante:** a presença do app não significa que já existam otimizações Q4 novas. O código nativo está, neste momento, no estado do checkpoint importado; as experiências Q4 devem ser feitas neste repositório, sem alterar o checkpoint Q8 original.
+
+O app usa a API GGUF do llama.cpp e pode carregar modelos Q4 para benchmark, além de outras quantizações suportadas. O caminho estável KleidiAI/CPU Repack permanece como controle inicial; kernels Q4 experimentais podem ser integrados em `llama.cpp/` e recompilados pelo mesmo projeto Android.
+
+## Aplicativo de benchmark
+
+O módulo Android fica em `app/` e inclui:
+
+- **Hardware:** telemetria e informações do dispositivo.
+- **Kernel Tests:** testes de CPU, ISA, conversões e ciclo de vida do threadpool.
+- **Benchmark:** seleção de arquivo GGUF e medições de prefill/decode.
+- **JNI:** integração nativa com llama.cpp em `app/src/main/cpp/`.
+
+## Gerar o APK pelo GitHub Actions
+
+1. Abra a aba **Actions** deste repositório.
+2. Execute **Build Vex Engine & Galaxy A36 Benchmark App** (ou envie um commit para `main`).
+3. Aguarde os testes do engine, a compilação Android ARM64 e os testes/build do app.
+4. Baixe o artefato `vex-engine-a36-benchmark-arm64` da execução concluída.
+
+O APK é compilado para `arm64-v8a`. Ele é uma build de benchmark assinada com a chave de debug do runner quando não há uma chave de release configurada.
+
+## Referência de hardware e resultados Q8
 
 - Dispositivo: Samsung Galaxy A36 5G (SM-A366E)
 - SoC: Snapdragon 6 Gen 3
 - CPU: ARM64
-- GPU: Adreno 710 (não utilizada no preset de recordes)
-- Modelo de benchmark: Gemma 3 1B IT Q8_0 GGUF
+- GPU: Adreno 710 (não usada no preset CPU atual)
+- Modelo de referência anterior: Gemma 3 1B IT Q8_0 GGUF
 
-## Resultados medidos
-
-Quatro execuções consecutivas com a mesma configuração FORCE_REPACK:
+Resultados históricos do checkpoint Q8, com quatro execuções FORCE_REPACK:
 
 | Execução | Prefill (tok/s) | Decode (tok/s) |
 |---|---:|---:|
@@ -37,48 +52,27 @@ Quatro execuções consecutivas com a mesma configuração FORCE_REPACK:
 | 3 | 192.102 | 12.8469 |
 | 4 | 188.471 | 11.9423 |
 
-**Pico observado:** 192.102 tok/s de prefill e 13.1535 tok/s de decode.
+Esses números são apenas uma referência da versão Q8 anterior; não são resultados Q4 nem uma promessa de desempenho desta branch.
 
-São resultados observados em um aparelho e modelo específicos, não uma garantia para outros dispositivos, modelos ou contextos. Temperatura, frequência, memória disponível, firmware e estado do sistema podem alterar os números.
-
-## Preset de referência
-
-Para reproduzir o perfil que atingiu os resultados acima:
+## Preset histórico de controle
 
 | Parâmetro | Valor |
 |---|---|
-| Pesos do modelo | Q8_0 |
+| Pesos | Q8_0 |
 | Threads | 4 |
 | Afinidade | P-cores fixados |
-| Batch | 256 |
-| Ubatch | 256 |
+| Batch / ubatch | 256 / 256 |
 | KV cache Q8 | Desligado; K/V em F16 |
 | Repack | FORCE_REPACK |
 | GPU layers | 0; execução CPU |
-| MMAP | Ativo |
-| Flash Attention | Habilitado |
 | KleidiAI | Ativo |
-| Q8 DotProd experimental | Desligado |
-| Unroll de build | 4 |
+| Experimento Q8 DotProd | Desligado |
 
-O preset é uma configuração inicial validada para o Galaxy A36 5G. Não force o mesmo tamanho de contexto em todo modelo: o app consumidor deve ajustar contexto e limite de geração conforme a arquitetura do modelo e a memória disponível.
+Use os mesmos parâmetros, modelo, contexto e condições térmicas ao comparar execuções. Compare medianas de várias rodadas, separando prefill de decode.
 
-### Repack no runtime
+## Build standalone da engine
 
-A engine reconhece a variável de ambiente `LLAMA_CPU_REPACK_FORCE`:
-- `1`: força CPU Repack (perfil que gerou os recordes)
-- `0`: força o caminho zero-copy/mmap
-- variável ausente: deixa a seleção automática
-
-O app consumidor deve definir essa variável antes de carregar o modelo. A abertura do GGUF deve usar MMAP quando suportado pelo fluxo de arquivos do aplicativo.
-
-## Compilação standalone
-
-O `CMakeLists.txt` da raiz configura a engine sem precisar do projeto Android de benchmark.
-
-### Android ARM64
-
-Com o Android NDK instalado:
+O `CMakeLists.txt` da raiz continua disponível para compilar apenas o engine, sem o projeto Android:
 
 ```bash
 cmake -S . -B build-android \
@@ -90,42 +84,16 @@ cmake -S . -B build-android \
 cmake --build build-android --config Release -j4
 ```
 
-A configuração ARM64 aplica:
-- `-O3`
-- `-mtune=cortex-a78`
-- `armv8.2-a+fp16+dotprod`
-- KleidiAI e CPU Repack habilitados
-- OpenMP, OpenCL e Vulkan desligados neste preset
-- Bibliotecas estáticas para facilitar a integração
+Para produzir o APK de benchmark, use o workflow do GitHub Actions, que prepara Android SDK, NDK, CMake e Gradle.
 
-### Controles experimentais de build
+## Separação entre Q8 e Q4
 
-Por padrão, o caminho estável KleidiAI + CPU Repack fica ativo. As variáveis abaixo são destinadas a experimentos de kernel, não ao app consumidor:
+- O checkpoint Q8 original permanece em: https://github.com/wsl04012011w-cyber/Vex-engine-checkpoint
+- Este repositório é o espaço de experimentação Q4: https://github.com/wsl04012011w-cyber/Vex-engine-Q4-grok
+- Não copie resultados Q4 para a documentação de recordes Q8.
+- Preserve uma configuração estável como controle e compare cada kernel experimental contra ela.
+- Registre o tipo exato do GGUF, contexto, threads, batch/ubatch, repack, KV cache, temperatura e memória disponível.
 
-- `VEX_Q8_UNROLL=2|4|8`: seleciona o fator de unroll do kernel ARM Q8_0 experimental; padrão 4.
-- `VEX_Q8_EXPERIMENT=ON`: isola o kernel ARM DotProd genérico e desliga KleidiAI/CPU Repack para comparação.
-- `VEX_Q8_EXPERIMENT=OFF` ou ausente: mantém o preset estável.
+## Origem do app
 
-Não habilite o experimento para builds de distribuição sem benchmark comparativo no hardware-alvo.
-
-## Integração em outros aplicativos
-
-O app consumidor deve tratar a Vex Engine como backend nativo e manter os detalhes internos de kernels e dispatch fora da UI.
-
-Exponha somente os parâmetros que variam por modelo ou sessão:
-- Caminho/URI do arquivo GGUF
-- Tamanho do contexto (`n_ctx`)
-- Limite de tokens de geração
-- Parâmetros de amostragem (temperature, top-k, top-p, min-p, repeat penalty etc.)
-- System prompt e histórico de mensagens
-
-Mantenha o preset de execução (threads, afinidade, batch/ubatch, repack, KV cache e backend) centralizado na integração nativa. O app não deve precisar alterar CMake, kernels ou dispatch a cada modelo.
-
-## Diretrizes para futuras atualizações
-
-1. Faça benchmarks com o mesmo modelo, quantização e contexto ao comparar versões.
-2. Registre prefill, decode, tempo de carregamento e memória.
-3. Repita cada configuração e compare medianas, não apenas o melhor resultado isolado.
-4. Preserve o preset estável KleidiAI como controle.
-5. Só atualize os valores de referência após resultados reproduzíveis em hardware real.
-6. Mantenha neste repositório apenas código da engine, arquivos de build necessários e documentação técnica.
+O app veio de `wsl04012011w-cyber/Vex-Engine.cpp`, branch `import/optimizer-a36-20261206`. Ele foi copiado como ferramenta de benchmark; futuras alterações de UI devem continuar separadas das alterações de kernels em `llama.cpp/`.
