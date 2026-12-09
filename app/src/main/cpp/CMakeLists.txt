@@ -19,11 +19,15 @@ set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
 set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
 set(GGML_VULKAN OFF CACHE BOOL "" FORCE)
 set(GGML_OPENCL OFF CACHE BOOL "" FORCE)
-set(GGML_CPU_KLEIDIAI ON CACHE BOOL "" FORCE) # ARM KleidiAI Q8_0/Q4 GEMV kernels with runtime CPU dispatch
+
+# Default stable profile for Q4 (and Q8) on Galaxy A36:
+# KleidiAI int4/int8 GEMV + CPU weight repack.
+set(GGML_CPU_KLEIDIAI ON CACHE BOOL "" FORCE)
 set(GGML_CPU_REPACK ON CACHE BOOL "" FORCE)
 
-# CI builds the same test runner with separate Q8_0 DotProd unroll factors.
-# Local builds default to the current 4x candidate.
+# ---------------------------------------------------------------------------
+# Q8 experiment knobs (kept for parity with the Q8 checkpoint)
+# ---------------------------------------------------------------------------
 set(_q8_unroll "$ENV{VEX_Q8_UNROLL}")
 if ("${_q8_unroll}" STREQUAL "")
     set(_q8_unroll "4")
@@ -34,6 +38,7 @@ if (NOT "${_q8_unroll}" STREQUAL "2" AND
     message(FATAL_ERROR "VEX_Q8_UNROLL must be 2, 4, or 8")
 endif()
 set(GGML_ARM_Q8_0_DOTPROD_UNROLL "${_q8_unroll}" CACHE STRING "" FORCE)
+
 set(_q8_experiment "$ENV{VEX_Q8_EXPERIMENT}")
 if ("${_q8_experiment}" STREQUAL "")
     set(_q8_experiment "OFF")
@@ -43,6 +48,20 @@ if (NOT "${_q8_experiment}" STREQUAL "ON" AND
     message(FATAL_ERROR "VEX_Q8_EXPERIMENT must be ON or OFF")
 endif()
 set(GGML_ARM_Q8_0_DOTPROD_EXPERIMENT "${_q8_experiment}" CACHE BOOL "" FORCE)
+
+# ---------------------------------------------------------------------------
+# Q4 experiment knob (new)
+# When ON: disable KleidiAI + Repack so the generic ARM Q4 path can be measured
+# in isolation against the stable control build.
+# ---------------------------------------------------------------------------
+set(_q4_experiment "$ENV{VEX_Q4_EXPERIMENT}")
+if ("${_q4_experiment}" STREQUAL "")
+    set(_q4_experiment "OFF")
+endif()
+if (NOT "${_q4_experiment}" STREQUAL "ON" AND
+    NOT "${_q4_experiment}" STREQUAL "OFF")
+    message(FATAL_ERROR "VEX_Q4_EXPERIMENT must be ON or OFF")
+endif()
 
 # Runtime benchmark variants for ggml worker busy-poll duration.
 # 0 disables active polling; higher values trade wake latency for CPU residency.
@@ -57,19 +76,28 @@ if (NOT "${_threadpool_poll}" STREQUAL "0" AND
     message(FATAL_ERROR "VEX_GGML_POLL must be 0, 1, 4, or 50")
 endif()
 
-# The experiment must execute the generic ARM Q8_0 DotProd kernel, not a packed
-# weight backend that can intercept MUL_MAT before ggml_vec_dot_q8_0_q8_0.
-# Keep both optimized extra-buffer backends enabled in the KleidiAI control build.
+# Resolve backend profile. Only one experiment should be active at a time.
+if (_q8_experiment STREQUAL "ON" AND _q4_experiment STREQUAL "ON")
+    message(FATAL_ERROR "VEX_Q8_EXPERIMENT and VEX_Q4_EXPERIMENT cannot both be ON")
+endif()
+
 if (_q8_experiment STREQUAL "ON")
     set(GGML_CPU_KLEIDIAI OFF CACHE BOOL "" FORCE)
     set(GGML_CPU_REPACK OFF CACHE BOOL "" FORCE)
-    message(STATUS "Vex Q8_0 experiment: disabling CPU_KLEIDIAI and CPU_REPACK to isolate ARM DotProd")
+    message(STATUS "Vex Q8 experiment: KleidiAI+Repack OFF (generic Q8 DotProd isolation)")
+elseif (_q4_experiment STREQUAL "ON")
+    set(GGML_CPU_KLEIDIAI OFF CACHE BOOL "" FORCE)
+    set(GGML_CPU_REPACK OFF CACHE BOOL "" FORCE)
+    message(STATUS "Vex Q4 experiment: KleidiAI+Repack OFF (generic Q4 path isolation)")
 else()
-    message(STATUS "Vex Q8_0 control: CPU_KLEIDIAI and CPU_REPACK enabled")
+    message(STATUS "Vex Q4/Q8 control: KleidiAI+Repack ON (stable baseline)")
 endif()
-message(STATUS "Vex Engine Q8_0 DotProd unroll variant: ${GGML_ARM_Q8_0_DOTPROD_UNROLL}")
-message(STATUS "Vex Engine Q8_0 NEON experiment override: ${GGML_ARM_Q8_0_DOTPROD_EXPERIMENT}")
-message(STATUS "Vex Engine CPU extra backends: KleidiAI=${GGML_CPU_KLEIDIAI}; Repack=${GGML_CPU_REPACK}")
+
+message(STATUS "Vex Engine Q8_0 DotProd unroll: ${GGML_ARM_Q8_0_DOTPROD_UNROLL}")
+message(STATUS "Vex Engine Q8 experiment: ${GGML_ARM_Q8_0_DOTPROD_EXPERIMENT}")
+message(STATUS "Vex Engine Q4 experiment: ${_q4_experiment}")
+message(STATUS "Vex Engine poll: ${_threadpool_poll}")
+message(STATUS "Vex Engine backends: KleidiAI=${GGML_CPU_KLEIDIAI}; Repack=${GGML_CPU_REPACK}")
 
 if (DEFINED ANDROID_ABI)
     if (ANDROID_ABI STREQUAL "arm64-v8a")
@@ -102,6 +130,11 @@ if (GGML_ARM_Q8_0_DOTPROD_EXPERIMENT)
     target_compile_definitions(a36_test_runner PRIVATE GGML_ARM_Q8_0_DOTPROD_EXPERIMENT=1)
 else()
     target_compile_definitions(a36_test_runner PRIVATE GGML_ARM_Q8_0_DOTPROD_EXPERIMENT=0)
+endif()
+if (_q4_experiment STREQUAL "ON")
+    target_compile_definitions(a36_test_runner PRIVATE VEX_Q4_EXPERIMENT=1)
+else()
+    target_compile_definitions(a36_test_runner PRIVATE VEX_Q4_EXPERIMENT=0)
 endif()
 
 target_include_directories(a36_test_runner PRIVATE
