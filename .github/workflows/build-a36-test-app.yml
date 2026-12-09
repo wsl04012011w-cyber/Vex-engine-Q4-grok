@@ -122,12 +122,14 @@ jobs:
             llama.cpp/scripts/bench-galaxy-a36.sh
 
   android-test-app:
-    name: Build Android Benchmark App (Q4 GGUF compatible)
+    name: Build Android Benchmark App (Q4 control baseline)
     runs-on: ubuntu-24.04
     needs: [engine-host-tests, engine-android-arm64]
     env:
+      # Stable control profile for first Q4 baseline runs.
       VEX_Q8_UNROLL: "4"
       VEX_Q8_EXPERIMENT: "OFF"
+      VEX_Q4_EXPERIMENT: "OFF"
       VEX_GGML_POLL: "50"
     steps:
       - name: Checkout repository
@@ -152,7 +154,7 @@ jobs:
           chmod +x gradlew
           ./gradlew :app:testDebugUnitTest --no-daemon --no-configuration-cache -PtargetAbis=arm64-v8a
 
-      - name: Build Benchmark APK (arm64-v8a)
+      - name: Build Benchmark APK (arm64-v8a Q4 control)
         run: |
           ./gradlew :app:assembleRelease --no-daemon --no-configuration-cache -PtargetAbis=arm64-v8a
           APK="app/build/outputs/apk/release/app-release.apk"
@@ -169,6 +171,6 @@ jobs:
       - name: Upload Installable Benchmark APK
         uses: actions/upload-artifact@v4
         with:
-          name: vex-engine-a36-benchmark-arm64
+          name: vex-engine-a36-q4-control-arm64
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
